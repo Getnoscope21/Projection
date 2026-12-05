@@ -430,6 +430,7 @@ def main():
     if system.already_running():
         system.request_show()
         return
+    system.refresh_autostart()
     try:
         App().run()
     except webview.errors.WebViewException as error:

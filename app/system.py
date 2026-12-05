@@ -74,6 +74,12 @@ def set_autostart(enabled: bool) -> None:
                 pass
 
 
+def refresh_autostart() -> None:
+    """Point "Start with Windows" at the installed app, not an older copy."""
+    if config.FROZEN and autostart_enabled():
+        set_autostart(True)
+
+
 def firewall_allowed() -> bool:
     result = subprocess.run(
         ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", FIREWALL_CHECK],
