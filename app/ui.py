@@ -17,11 +17,15 @@ from .watchdog import Watchdog, local_addresses
 DEFAULT_AUDIO = "Windows default"
 
 
+ICON_FILE = config.ROOT / "assets" / "icon.ico"      # made by tools/make_icon.py
+
+
 def tray_image(color: str) -> Image.Image:
-    image = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(image)
-    draw.rounded_rectangle((4, 10, 60, 46), radius=6, outline=color, width=6)
-    draw.polygon([(32, 36), (18, 58), (46, 58)], fill=color)
+    """The app icon with a status dot: green while receiving, gray when stopped."""
+    with Image.open(ICON_FILE) as icon:
+        icon.size = (64, 64)
+        image = icon.convert("RGBA")
+    ImageDraw.Draw(image).ellipse((38, 38, 63, 63), fill=color, outline="white", width=3)
     return image
 
 
@@ -40,6 +44,7 @@ class App:
 
         self.root = tk.Tk()
         self.root.title(APP_NAME)
+        self.root.iconbitmap(default=str(ICON_FILE))
         self.root.resizable(False, False)
         self.root.protocol("WM_DELETE_WINDOW", self.root.withdraw)  # to tray
         self.vars = {}

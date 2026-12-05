@@ -54,6 +54,7 @@ Notes:
 | `app/watchdog.py` | Decides when to restart the engine |
 | `app/system.py` | Autostart, firewall, sound devices |
 | `app/videowindow.py` | Shapes the mirror window to the picture |
+| `tools/make_icon.py` | Draws the icon in `assets/` |
 | `engine/UxPlay/` | Engine source (C/C++) |
 
 Python changes take effect the next time the app starts. After changing engine
