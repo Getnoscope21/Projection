@@ -3,6 +3,7 @@
 To add a feature: add a default here, translate it in engine_args(), then add a
 widget for it in ui.py. `uxplay -h` lists every engine option.
 """
+import ctypes
 import json
 import os
 import shlex
@@ -22,6 +23,11 @@ PORT = 35000  # the engine uses TCP and UDP 35000-35002
 
 RESOLUTIONS = {"1080p": "1920x1080", "2K (1440p)": "2560x1440", "4K": "3840x2160"}
 VIDEO_OUTPUTS = ["d3d11videosink", "d3d12videosink", "autovideosink"]
+FIT_WINDOW = "Window matches the picture"
+FIT_FILL = "Fill the screen (landscape; crops edges)"
+FIT_STRETCH = "Stretch to fill"
+FIT_ORIGINAL = "Leave the window as it is"
+PICTURE_FITS = [FIT_WINDOW, FIT_FILL, FIT_STRETCH, FIT_ORIGINAL]
 PIN_MODES = ["Off", "New PIN for each new device", "Fixed PIN"]
 
 DEFAULTS = {
@@ -30,6 +36,8 @@ DEFAULTS = {
     "fps": 60,
     "fullscreen": False,
     "video_output": "d3d11videosink",
+    "picture_fit": FIT_WINDOW,
+    "low_delay": True,           # show frames on arrival, not by time stamp
     "audio_device": "",          # "" = Windows default output
     "audio_off": False,
     "pin_mode": "Off",
@@ -83,6 +91,32 @@ def restart_key(settings: dict) -> tuple:
     return args, settings["record"] and settings["record_dir"]
 
 
+def screen_aspect() -> str:
+    metrics = ctypes.windll.user32.GetSystemMetrics
+    return f"{metrics(0)}/{metrics(1)}"
+
+
+def video_args(settings: dict) -> list:
+    """The video output, and how the picture is fitted into its window."""
+    sink = settings["video_output"]
+    fit = settings["picture_fit"]
+    args = []
+    if fit == FIT_STRETCH:
+        # Giving the sink any option stops the engine adding its own full-screen
+        # ones, so they are repeated here.
+        if sink == "d3d12videosink":
+            full = "fullscreen=true" if settings["fullscreen"] else "fullscreen-on-alt-enter=true"
+        else:
+            sink = "d3d11videosink"
+            full = ("fullscreen-toggle-mode=property fullscreen=true"
+                    if settings["fullscreen"] else "fullscreen-toggle-mode=alt-enter")
+        sink = f"{sink} force-aspect-ratio=false {full}"
+    elif fit == FIT_FILL:
+        # Cropping needs frames in normal memory, hence the leading video/x-raw.
+        args += ["-vc", f"video/x-raw ! aspectratiocrop aspect-ratio={screen_aspect()} ! videoconvert"]
+    return args + ["-vs", sink]
+
+
 def engine_args(settings: dict) -> list:
     size = RESOLUTIONS.get(settings["resolution"], "1920x1080")
     args = [
@@ -90,9 +124,11 @@ def engine_args(settings: dict) -> list:
         "-p", str(PORT),
         "-s", f"{size}@60",
         "-fps", str(settings["fps"]),
-        "-vs", settings["video_output"],
         "-nofreeze",
+        *video_args(settings),
     ]
+    if settings["low_delay"]:
+        args += ["-vsync", "no"]
     if settings["resolution"] != "1080p":
         args.append("-h265")     # Apple devices need H.265 above 1080p
     if settings["fullscreen"]:

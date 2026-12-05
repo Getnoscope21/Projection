@@ -21,12 +21,19 @@ tray; use **Quit** on the tray icon to exit.
 |---|---|
 | Receiver name, PIN, start with Windows | General tab |
 | 1080p / 2K / 4K, 30 / 60 fps, full screen, sound output | Video and audio tab |
+| Black bars (Picture) and delay (Low delay) | Video and audio tab |
 | Recording to MP4 | **Recording** button; folder on the Advanced tab |
 | Live resolution, frame rate, bitrate | Under the status line |
 | YouTube app casting (experimental) | Advanced tab |
 
 Notes:
 
+- An iPad is about 4:3 and most monitors are 16:9, so a maximised window has
+  bars. **Picture** chooses what to do: shape the window to the picture (nothing
+  lost), fill the screen (for landscape only: crops the top and bottom, and a portrait
+  picture loses most of its height; exact in full screen), or
+  stretch (nothing lost, but distorted).
+- **Low delay** is on by default. Turn it off if sound and picture drift apart.
 - The receiver restarts itself after a crash, a network address change or sleep
   (waiting until no device is connected).
 - Opening the app again while it is running brings its window forward.
@@ -46,6 +53,7 @@ Notes:
 | `app/engine.py` | Starts and stops the engine, reads its status |
 | `app/watchdog.py` | Decides when to restart the engine |
 | `app/system.py` | Autostart, firewall, sound devices |
+| `app/videowindow.py` | Shapes the mirror window to the picture |
 | `engine/UxPlay/` | Engine source (C/C++) |
 
 Python changes take effect the next time the app starts. After changing engine
@@ -69,9 +77,10 @@ MSYS2 shell from running.
 
 ## Engine patch and updates
 
-`engine/gui-status.patch` is our only change to UxPlay (commit `dcbeb07`,
-version 1.74). It reports connection, PIN and video statistics to the app and
-turns off output buffering. To update the engine, in `engine/UxPlay`:
+`engine/gui-status.patch` holds our only changes to UxPlay (commit `dcbeb07`,
+version 1.74). It reports connection, PIN and video statistics to the app, turns
+off output buffering, and fixes a crash when a device connects with a PIN set
+(`lib/raop_handlers.h`). To update the engine, in `engine/UxPlay`:
 
     git stash
     git pull

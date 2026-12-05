@@ -10,7 +10,7 @@ from tkinter import filedialog, messagebox, ttk
 import pystray
 from PIL import Image, ImageDraw
 
-from . import APP_NAME, config, system
+from . import APP_NAME, config, system, videowindow
 from .engine import Engine
 from .watchdog import Watchdog, local_addresses
 
@@ -114,6 +114,8 @@ class App:
 
         self._combo(video, "Resolution", "resolution", list(config.RESOLUTIONS))
         self._combo(video, "Frame rate", "fps", [30, 60])
+        self._combo(video, "Picture", "picture_fit", config.PICTURE_FITS)
+        self._check(video, "Low delay", "low_delay")
         self._check(video, "Open the mirror window full screen", "fullscreen")
         self.audio_box = self._combo(video, "Sound output", "audio_device", [DEFAULT_AUDIO])
         self._check(video, "No sound", "audio_off")
@@ -339,6 +341,8 @@ class App:
             self.root.lift()
         elif kind == "video":
             self.video = f"{values[0]} x {values[1]}  {values[2]}"
+            if self.settings["picture_fit"] == config.FIT_WINDOW:
+                self._shape_window(int(values[0]) / max(int(values[1]), 1))
         elif kind == "stats":
             fps, kbps = values
             self.stats.set(f"{getattr(self, 'video', '')}   {float(fps):.0f} fps   "
@@ -353,6 +357,17 @@ class App:
             self.stop()
             self.status.set("The engine stopped unexpectedly")
             self.detail.set(f"Exit code {values[1]}. See the Log tab or {config.LOG_FILE}.")
+
+    def _shape_window(self, aspect, tries=20):
+        """The mirror window appears shortly after the picture size is known."""
+        if self.stopping or not self.engine.running or aspect <= 0:
+            return
+        found = videowindow.windows_of(self.engine.process.pid)
+        if found:
+            for window in found:
+                videowindow.shape(window, aspect)
+        elif tries:
+            self.root.after(250, self._shape_window, aspect, tries - 1)
 
     def _note_recording(self, line):
         """Show whether a recording really started, from the engine's messages."""
