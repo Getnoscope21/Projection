@@ -1,0 +1,80 @@
+diff --git a/uxplay.cpp b/uxplay.cpp
+index 38dd417..2d86589 100644
+--- a/uxplay.cpp
++++ b/uxplay.cpp
+@@ -2695,6 +2695,7 @@ extern "C" int video_set_codec_and_size(void *cls, video_codec_t codec, unsigned
+     if (mux_to_file) {
+         mux_renderer_choose_video_codec(video_is_h265);
+     }
++    printf("@video\t%d\t%d\t%s\n", (int) width_source, (int) height_source, video_is_h265 ? "H.265" : "H.264");
+     if (!use_video) {
+         return 0;
+     }
+@@ -2709,6 +2710,7 @@ extern "C" int video_set_codec_and_size(void *cls, video_codec_t codec, unsigned
+ }
+ 
+ extern "C" void display_pin(void *cls, char *pin) {
++    printf("@pin\t%s\n", pin);
+     int margin = 10;
+     int spacing = 3;
+     char *image = create_pin_display(pin, margin, spacing);
+@@ -2758,6 +2760,7 @@ extern "C" void conn_destroy (void *cls) {
+     open_connections--;
+     LOGD("Open connections: %i", open_connections);
+     if (open_connections == 0) {
++        printf("@disconnected\n");
+         remote_clock_offset = 0;
+         if (use_audio) {
+             audio_renderer_stop();
+@@ -2814,6 +2817,9 @@ extern "C" void report_client_request(void *cls, char *deviceid, char * model, c
+         *admit = false;
+         LOGI("*** attempt to connect by blocked client (clientID %s): DENIED\n", deviceid);
+     }
++    if (*admit) {
++        printf("@connected\t%s\t%s\n", model ? model : "", name ? name : "");
++    }
+     // Pass device model to renderer for device frame display
+     if (*admit && use_video) {
+         video_renderer_set_device_model(model, name);
+@@ -2855,7 +2861,30 @@ extern "C" void audio_process (void *cls, raop_ntp_t *ntp, audio_decode_struct *
+     }
+ }
+ 
++/* report received frame rate and bitrate about once a second, for the GUI */
++static void report_video_stats(int bytes) {
++    static gint64 window_start = 0;
++    static unsigned long long window_bytes = 0;
++    static unsigned int window_frames = 0;
++    gint64 now = g_get_monotonic_time();   /* microseconds */
++    if (!window_start || now - window_start > 5000000) {
++        window_start = now;
++        window_bytes = 0;
++        window_frames = 0;
++    }
++    window_bytes += bytes;
++    window_frames++;
++    double seconds = (now - window_start) / 1000000.0;
++    if (seconds >= 1.0) {
++        printf("@stats\t%.1f\t%.0f\n", window_frames / seconds, window_bytes * 8.0 / 1000.0 / seconds);
++        window_start = now;
++        window_bytes = 0;
++        window_frames = 0;
++    }
++}
++
+ extern "C" void video_process (void *cls, raop_ntp_t *ntp, video_decode_struct *data) {
++    report_video_stats(data->data_len);
+     if (dump_video) {
+         dump_video_to_file(data->data, data->data_len);
+     }
+@@ -3420,6 +3449,10 @@ int main (int argc, char *argv[]) {
+     std::vector<char> server_hw_addr;
+     std::string config_file = "";
+ 
++    /* unbuffered, so a GUI reading our output through a pipe sees each line at once */
++    setvbuf(stdout, NULL, _IONBF, 0);
++    setvbuf(stderr, NULL, _IONBF, 0);
++
+ #ifdef _WIN32
+     /* initialise Windows kernel qpc frequency for recv timestamping */
+     ntp_global_init();
