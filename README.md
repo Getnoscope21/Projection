@@ -9,7 +9,11 @@
   Show your iPad, iPhone or Mac screen on your PC, with no cable and nothing to install on the Apple device.
 </p>
 
-Projection is a small Python window and tray app around the open-source
+<p align="center">
+  <img src="assets/screenshot.png" width="648" alt="The Projection window, with the options closed and open">
+</p>
+
+Projection is a small window and tray app (Python, with an HTML interface) around the open-source
 [UxPlay](https://github.com/FDH2/UxPlay) engine, built for personal use. In the
 app, and in your device's Screen Mirroring list, it appears as **Mirror
 Receiver**.
@@ -23,6 +27,7 @@ Receiver**.
 - Low-delay mode and sound output selection
 - Recording to MP4
 - Live resolution, frame rate and bitrate
+- A frosted-glass window over clouds, or over your own picture
 - Tray icon and optional start with Windows
 - Restarts itself after a crash, a network change or sleep
 - YouTube app casting (experimental)
@@ -32,30 +37,19 @@ Receiver**.
 Mirroring with a PIN has been tried with an iPad. Sound, recording, 2K/4K,
 YouTube casting, iPhone and Mac have not been confirmed on real devices yet.
 
-## Requirements
+## Download
 
-- Windows 10 or 11, 64-bit
-- [Python](https://www.python.org/downloads/) 3.13 or later, with the `py` launcher
-- [Git](https://git-scm.com/download/win)
-- About 3 GB of free disk space
-- The PC and the Apple device on the same network
+Get **Projection-Setup** from the
+[latest release](https://github.com/Getnoscope21/Projection/releases/latest) and
+run it. Nothing else needs installing on Windows 11 or an up-to-date Windows 10.
 
-## Install
-
-```bat
-git clone https://github.com/Getnoscope21/Projection.git
-cd Projection
-setup.cmd
-```
-
-`setup.cmd` downloads the compiler and GStreamer into `runtime\` (about 370 MB
-to download, 2.4 GB on disk), fetches the UxPlay source, applies this project's
-patch and builds the engine. Nothing is installed system-wide.
+The installer is not code-signed, so Windows may say **Windows protected your
+PC**. Choose **More info > Run anyway**.
 
 ## Use
 
-1. Double-click `Mirror Receiver.cmd`.
-2. If the window shows **Allow in firewall**, click it and approve the Windows
+1. Open **Projection** from the Start menu.
+2. If the window mentions the firewall, click **Allow** and approve the Windows
    prompt.
 3. On your device, open Control Center > Screen Mirroring and choose
    **Mirror Receiver**.
@@ -66,15 +60,17 @@ tray icon to exit. A green dot on that icon means it is receiving.
 
 ### Settings
 
+Open **Options**. After a change, press **Save changes**.
+
 | Setting | Where |
 |---|---|
-| Receiver name, PIN, start with Windows | General tab |
-| Resolution, frame rate, full screen, sound output | Video and audio tab |
-| Picture fit, low delay | Video and audio tab |
-| Recording on or off | **Recording** button |
-| Recording folder, video renderer, YouTube casting | Advanced tab |
+| Name, PIN, quality, frame rate, picture fit, sound, low delay, start with Windows | Options |
+| Full screen, startup behaviour, recording folder, YouTube casting, renderer, extra engine options | Options > More |
+| Engine messages | Options > Log |
+| Recording on or off | **Record** button |
 
-Press **Save and apply** after changing a setting.
+To use your own background, save it as `background.jpg` or `background.png` in
+`%APPDATA%\Mirror Receiver` and restart the app.
 
 ### Picture fit
 
@@ -92,10 +88,10 @@ An iPad screen is about 4:3 and most monitors are 16:9, so something has to give
 | Problem | Try |
 |---|---|
 | The receiver is not in the list | Put both on the same network (not a guest network) and allow it in the firewall |
-| It is listed but will not connect | Turn off VPN and iCloud Private Relay on the device, then check the Log tab |
+| It is listed but will not connect | Turn off VPN and iCloud Private Relay on the device, then check Options > Log |
 | Delay | Keep **Low delay** on and use 1080p |
 | Sound and picture drift apart | Turn **Low delay** off |
-| Black or crashing video window | Pick another video renderer on the Advanced tab |
+| Black or crashing video window | Pick another video renderer under Options > More |
 
 Good to know:
 
@@ -106,23 +102,48 @@ Good to know:
 - DRM-protected video, such as Netflix, will not mirror.
 - Settings and `engine.log` are in `%APPDATA%\Mirror Receiver`.
 
+## Build from source
+
+You need Windows 10 or 11 (64-bit), [Python](https://www.python.org/downloads/)
+3.13 with the `py` launcher, [Git](https://git-scm.com/download/win) and about
+3 GB of free disk space.
+
+```bat
+git clone https://github.com/Getnoscope21/Projection.git
+cd Projection
+setup.cmd
+```
+
+`setup.cmd` downloads the compiler and GStreamer into `runtime\` (about 370 MB
+to download, 2.4 GB on disk), fetches the UxPlay source, applies this project's
+patch and builds the engine. Start the app with `Mirror Receiver.cmd`.
+
+To make the installer, install [Inno Setup 6](https://jrsoftware.org/isinfo.php),
+then:
+
+```bat
+.venv\Scripts\pip install pyinstaller
+.venv\Scripts\python tools\package.py
+```
+
 ## Development
 
 | Path | Purpose |
 |---|---|
 | `app/config.py` | Settings and the engine options they produce |
-| `app/ui.py` | Window and tray icon |
+| `app/ui.py` | App behaviour, tray icon, and what the page can call |
+| `web/` | The window: HTML, CSS, JavaScript and background |
 | `app/engine.py` | Starts and stops the engine, reads its status |
 | `app/watchdog.py` | Decides when to restart the engine |
 | `app/system.py` | Autostart, firewall, sound devices |
 | `app/videowindow.py` | Shapes the mirror window to the picture |
-| `tools/` | Runtime download, engine build, firewall rule, icon |
+| `tools/` | Runtime download, engine build, installer, firewall rule, icon, background, screenshot |
 | `engine/gui-status.patch` | Changes to UxPlay |
 | `engine/UxPlay/` | Engine source, downloaded by setup (not in this repository) |
 
-Python changes take effect the next time the app starts. After changing engine
-source, quit the app and run `setup.cmd`. **Extra engine options** on the
-Advanced tab passes any other UxPlay option without code changes.
+Changes to Python or `web/` take effect the next time the app starts. After changing engine
+source, quit the app and run `setup.cmd`. **Extra engine options** under
+Options > More passes any other UxPlay option without code changes.
 
 If you move the folder, run `setup.cmd` again, allow it in the firewall again if
 asked, and re-save **Start with Windows** if you use it.

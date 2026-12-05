@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mirror Receiver</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="sky" id="sky"></div>
+
+  <main>
+    <section class="glass hero">
+      <div class="orb" id="orb" data-phase="stopped">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M5 17H4.5A2.5 2.5 0 0 1 2 14.5v-8A2.5 2.5 0 0 1 4.500 4h15A2.500 2.500 0 0 1 22 6.500v8a2.500 2.500 0 0 1-2.500 2.500H19"/>
+          <path class="solid" d="M12 14.500 17.500 21h-11z"/>
+        </svg>
+      </div>
+      <h1 id="status">Starting</h1>
+      <p class="pin" id="pin" hidden></p>
+      <p class="detail" id="detail"></p>
+      <p class="stats" id="stats"></p>
+      <p class="note" id="note"></p>
+
+      <button class="button primary" id="power">Start</button>
+      <div class="pair">
+        <button class="button" id="record" aria-pressed="false"><span class="dot"></span><span id="recordText">Record</span></button>
+        <button class="button" id="folder">Recordings</button>
+      </div>
+    </section>
+
+    <section class="glass banner" id="firewall" hidden>
+      <p>Windows Firewall may stop your devices finding this PC.</p>
+      <button class="button small" id="allow">Allow</button>
+    </section>
+
+    <section class="glass">
+      <button class="disclosure main" aria-expanded="false" aria-controls="options">Options</button>
+      <div class="drawer" id="options"><div class="inner">
+
+        <label class="field"><span>Name on your device</span>
+          <input type="text" data-key="name" spellcheck="false">
+        </label>
+        <div class="field"><span>PIN</span>
+          <div class="segmented" data-key="pin_mode"></div>
+        </div>
+        <div class="drawer" id="fixedPin"><div class="inner">
+          <label class="field"><span>Four-digit PIN</span>
+            <input type="text" data-key="pin" inputmode="numeric" maxlength="4">
+          </label>
+        </div></div>
+        <div class="field"><span>Quality</span>
+          <div class="select" data-key="resolution"></div>
+        </div>
+        <div class="field"><span>Frame rate</span>
+          <div class="segmented" data-key="fps"></div>
+        </div>
+        <div class="field"><span>Picture</span>
+          <div class="select" data-key="picture_fit"></div>
+        </div>
+        <div class="field"><span>Sound output</span>
+          <div class="select" data-key="audio_device"></div>
+        </div>
+        <label class="switch"><span>Mute sound</span><input type="checkbox" data-key="audio_off"><i></i></label>
+        <label class="switch"><span>Low delay</span><input type="checkbox" data-key="low_delay"><i></i></label>
+        <label class="switch"><span>Start with Windows</span><input type="checkbox" data-key="autostart"><i></i></label>
+
+        <button class="disclosure" aria-expanded="false" aria-controls="more">More</button>
+        <div class="drawer" id="more"><div class="inner">
+          <label class="switch"><span>Open the mirror full screen</span><input type="checkbox" data-key="fullscreen"><i></i></label>
+          <label class="switch"><span>Start receiving when the app opens</span><input type="checkbox" data-key="receive_on_launch"><i></i></label>
+          <label class="switch"><span>Start hidden in the tray</span><input type="checkbox" data-key="start_minimized"><i></i></label>
+          <label class="switch"><span>A new device can take over</span><input type="checkbox" data-key="takeover"><i></i></label>
+          <label class="switch"><span>YouTube app casting (experimental)</span><input type="checkbox" data-key="youtube"><i></i></label>
+          <div class="field"><span>Video renderer</span>
+            <div class="select" data-key="video_output"></div>
+          </div>
+          <div class="field"><span>Recording folder</span>
+            <div class="with-button">
+              <input type="text" data-key="record_dir" spellcheck="false">
+              <button class="button small" id="browse">Browse</button>
+            </div>
+          </div>
+          <label class="field"><span>Extra engine options</span>
+            <input type="text" data-key="extra_args" spellcheck="false">
+          </label>
+        </div></div>
+
+        <button class="disclosure" aria-expanded="false" aria-controls="logDrawer">Log</button>
+        <div class="drawer" id="logDrawer"><div class="inner">
+          <pre id="log"></pre>
+        </div></div>
+      </div></div>
+    </section>
+  </main>
+
+  <div class="applybar" id="applybar">
+    <button class="button" id="discard">Discard</button>
+    <button class="button primary" id="apply">Save changes</button>
+  </div>
+
+  <div class="toast" id="toast" role="alert"></div>
+
+  <div class="veil" id="veil" hidden>
+    <div class="glass dialog" role="dialog" aria-modal="true">
+      <p id="question"></p>
+      <div class="pair">
+        <button class="button" id="no">Cancel</button>
+        <button class="button primary" id="yes">Continue</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

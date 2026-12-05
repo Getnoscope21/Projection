@@ -1,87 +1,111 @@
-"""Take the README screenshot of the control window, without showing it on screen.
+"""Take the README screenshot of the control window, without showing anything.
 
-The window is opened on a separate, invisible Windows desktop, with default
-settings in a temporary folder, so nothing personal ends up in the picture and
-the engine is not started. Run:
+Headless Edge draws the real page (web/) with a stand-in for the app that
+reports demo values, so nothing personal ends up in the picture. Run:
     .venv\\Scripts\\python tools\\make_screenshot.py
 """
-import ctypes
+import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
-from ctypes import wintypes
 from pathlib import Path
 
+from PIL import Image, ImageDraw
+
 ROOT = Path(__file__).resolve().parent.parent
-OUTPUT = ROOT / "assets" / "screenshot.png"
-TABS = [0, 1]               # General, Video and audio
-GAP = 24
-
-# Both must happen before the app is imported or any window exists.
-os.environ["APPDATA"] = tempfile.mkdtemp()
-user32 = ctypes.WinDLL("user32", use_last_error=True)
-user32.CreateDesktopW.restype = wintypes.HANDLE
-user32.SetThreadDesktop.argtypes = [wintypes.HANDLE]
-desktop = user32.CreateDesktopW("ProjectionShot", None, None, 0, 0x10000000, None)
-if not desktop or not user32.SetThreadDesktop(desktop):
-    sys.exit(f"Could not use a hidden desktop (error {ctypes.get_last_error()})")
-ctypes.windll.shcore.SetProcessDpiAwareness(1)
-
-from PIL import Image, ImageGrab  # noqa: E402
-from tkinter import ttk  # noqa: E402
-
 sys.path.insert(0, str(ROOT))
-from app import config, system, ui  # noqa: E402
+from app import config  # noqa: E402
 
-config.DEFAULTS.update(receive_on_launch=False,
-                       record_dir=r"C:\Users\you\Videos\Mirror Receiver")
-system.audio_outputs = lambda: {}
-system.autostart_enabled = lambda: False
-
-
-class _NoTray:
-    icon = None
-
-
-ui.App._build_tray = lambda self: setattr(self, "tray", _NoTray())
-ui.App._check_firewall = lambda self: None
+OUTPUT = ROOT / "assets" / "screenshot.png"
+SIZE = (420, 760)
+SCALE = 1.5
+# Headless Edge will not lay a page out narrower than this, so the page is
+# drawn in a frame of the right size and the picture is cropped to it.
+CANVAS = (600, 760)
+GAP = 36
 
 
-def find_notebook(widget):
-    if isinstance(widget, ttk.Notebook):
-        return widget
-    for child in widget.winfo_children():
-        found = find_notebook(child)
-        if found:
-            return found
-    return None
+def edge() -> str:
+    for base in ("ProgramFiles(x86)", "ProgramFiles"):
+        path = Path(os.environ.get(base, "")) / "Microsoft/Edge/Application/msedge.exe"
+        if path.exists():
+            return str(path)
+    sys.exit("Microsoft Edge was not found.")
 
 
-def settle(root):
-    for _ in range(10):
-        root.update()
-        root.after(30)
+def stand_in(options_open: bool) -> str:
+    settings = dict(config.DEFAULTS, record_dir=r"C:\Users\you\Videos\Mirror Receiver")
+    init = {"name": config.APP_NAME, "settings": settings, "autostart": False,
+            "background": "", "choices": {
+                "resolution": list(config.RESOLUTIONS), "picture_fit": config.PICTURE_FITS,
+                "video_output": config.VIDEO_OUTPUTS, "pin_mode": config.PIN_MODES}}
+    state = {"phase": "ready", "status": "Ready to mirror", "pin": "", "stats": "",
+             "note": "", "running": True, "record": False, "firewall": True,
+             "prompt": "", "version": 0, "audio": [], "log": [], "logCount": 0,
+             "detail": "On your device, open Control Center, tap Screen Mirroring "
+                       f"and choose \u201c{config.APP_NAME}\u201d."}
+    open_options = ("setTimeout(() => document.querySelector('.disclosure.main').click(), 50);"
+                    if options_open else "")
+    return f"""<script>
+window.pywebview = {{ api: {{
+  init: async () => ({json.dumps(init)}),
+  poll: async () => ({json.dumps(state)}),
+}} }};
+addEventListener("load", () => {{ dispatchEvent(new Event("pywebviewready")); {open_options} }});
+</script>
+<style>*, *::before, *::after {{ transition: none !important; animation: none !important; }}</style>
+"""
 
 
-app = ui.App()
-app._ready()                                   # the look while receiving
-app.settings["receive_on_launch"] = True
-app.vars["receive_on_launch"].set(True)
-notebook = find_notebook(app.root)
-shots = []
-for index in TABS:
-    notebook.select(index)
-    app.root.focus_set()
-    settle(app.root)
-    hwnd = int(app.root.wm_frame(), 16)
-    shots.append(ImageGrab.grab(window=hwnd).convert("RGB"))
-app.root.destroy()
+def shoot(folder: Path, name: str, options_open: bool) -> Image.Image:
+    page = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    page = page.replace("</body>", stand_in(options_open) + "</body>")
+    (folder / f"{name}.html").write_text(page, encoding="utf-8")
+    width, height = SIZE
+    (folder / f"{name}-frame.html").write_text(
+        f'<!doctype html><body style="margin:0"><iframe src="{name}.html" '
+        f'style="border:0;display:block;width:{width}px;height:{height}px"></iframe>',
+        encoding="utf-8")
+    picture = folder / f"{name}.png"
+    subprocess.run(
+        [edge(), "--headless=new", "--disable-gpu", "--hide-scrollbars",
+         "--no-first-run", f"--user-data-dir={folder / 'profile'}",
+         f"--force-device-scale-factor={SCALE}", "--virtual-time-budget=3000",
+         f"--window-size={CANVAS[0]},{CANVAS[1]}", f"--screenshot={picture}",
+         (folder / f"{name}-frame.html").as_uri()],
+        check=True, capture_output=True, timeout=90)
+    with Image.open(picture) as image:
+        return image.convert("RGBA").crop((0, 0, round(width * SCALE), round(height * SCALE)))
 
-width = sum(s.width for s in shots) + GAP * (len(shots) - 1)
-sheet = Image.new("RGBA", (width, max(s.height for s in shots)), (0, 0, 0, 0))
-left = 0
-for shot in shots:
-    sheet.paste(shot, (left, 0))
-    left += shot.width + GAP
-sheet.save(OUTPUT)
-print("Wrote", OUTPUT, sheet.size)
+
+def rounded(image: Image.Image, radius: int) -> Image.Image:
+    mask = Image.new("L", image.size, 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, image.width - 1, image.height - 1),
+                                           radius, fill=255)
+    image.putalpha(mask)
+    return image
+
+
+def main():
+    folder = Path(tempfile.mkdtemp())
+    try:
+        for name in ("style.css", "app.js", "clouds.jpg"):
+            shutil.copy2(ROOT / "web" / name, folder)
+        shots = [rounded(shoot(folder, "closed", False), 24),
+                 rounded(shoot(folder, "open", True), 24)]
+        sheet = Image.new("RGBA", (sum(s.width for s in shots) + GAP, shots[0].height),
+                          (0, 0, 0, 0))
+        left = 0
+        for shot in shots:
+            sheet.paste(shot, (left, 0))
+            left += shot.width + GAP
+        sheet.save(OUTPUT, optimize=True)
+        print("Wrote", OUTPUT, sheet.size)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()

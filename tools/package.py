@@ -73,6 +73,7 @@ def freeze() -> Path:
          "--onedir", "--windowed", "--name", "Projection",
          "--icon", str(ROOT / "assets" / "icon.ico"),
          "--hidden-import", "pystray._win32",
+         "--collect-all", "webview", "--exclude-module", "tkinter",
          "--paths", str(ROOT),
          "--distpath", str(work / "dist"), "--workpath", str(work / "work"),
          "--specpath", str(work), str(ROOT / "run.pyw")], check=True)
@@ -93,8 +94,9 @@ def write_notices(folder: Path) -> None:
         "  commit dcbeb072d537521037d9a3f99e9ce00cf0a93b71, with gui-status.patch",
         "  (in this folder) applied.",
         "",
-        "Python (PSF license), Pillow (MIT-CMU), pystray (LGPL-3.0), PyInstaller",
-        "bootloader (GPL-2.0 with exception).",
+        "Python (PSF license), Pillow (MIT-CMU), pystray (LGPL-3.0), pywebview",
+        "(BSD-3-Clause), pythonnet and clr_loader (MIT), Microsoft WebView2 loader",
+        "(BSD-style), PyInstaller bootloader (GPL-2.0 with exception).",
         "",
         "Libraries and plugins from MSYS2 UCRT64 packages. Licenses are in the",
         "runtime folder here; sources are at https://repo.msys2.org/mingw/sources/",
@@ -117,6 +119,7 @@ def main():
     compiler = find_inno()
     shutil.rmtree(STAGE, ignore_errors=True)
     shutil.copytree(freeze(), STAGE)
+    shutil.copytree(ROOT / "web", STAGE / "web")
     for name in ["assets/icon.ico", "tools/allow_firewall.ps1"]:
         (STAGE / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, STAGE / name)
