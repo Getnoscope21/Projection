@@ -49,6 +49,7 @@ class App:
         self.wanted = False            # the user wants the receiver on
         self.client = ""
         self.pin = ""
+        self._next_label = 0.0
         self.phase = "stopped"         # stopped, waiting, ready, connected, pin, error
         self.status = "Stopped"
         self.detail = ""
@@ -210,7 +211,7 @@ class App:
             self._note_recording(values[0])
         elif kind == "connected":
             model, name = (values + ["", ""])[:2]
-            self.client = name or model or "device"
+            self.client = videowindow.device_label(name, model)
             self.pin = ""
             self._set("connected", f"Connected to {self.client}", model)
         elif kind == "disconnected" and (self.client or self.pin):
@@ -262,6 +263,12 @@ class App:
         retry = not found and tries and self.engine.running
         self._shape = (aspect, tries - 1, now + 0.25) if retry else None
 
+    def _label_mirror(self):
+        """The engine's window is otherwise called "Direct3D11 renderer"."""
+        title = f"{self.client or 'Device'} - Connected"
+        for window in videowindow.windows_of(self.engine.process.pid):
+            videowindow.label(window, title, str(ICON_FILE))
+
     def _watch(self):
         """Start, or restart, the engine when needed."""
         if not self.wanted:
@@ -290,6 +297,9 @@ class App:
             self._handle(*self.engine.events.get())
         if self._shape:
             self._shape_window(now)
+        if now >= self._next_label and self.engine.running:
+            self._next_label = now + 0.5       # the window can be recreated
+            self._label_mirror()
         if now >= self._next_watch:
             self._next_watch = now + 5
             self._watch()
@@ -313,9 +323,7 @@ class App:
     def show(self):
         if self.window and not self.stopping:
             self.window.show()
-            self.window.restore()
-            self.window.on_top = True      # bring it to the front, once
-            self.window.on_top = False
+            videowindow.bring_to_front(self.window.native.Handle.ToInt64())
 
     def _on_closing(self):
         """Closing the window keeps the app in the tray."""

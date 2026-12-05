@@ -1,4 +1,4 @@
-"""Shape the engine's mirror window to the picture, so there are no black bars."""
+"""Window handling: shape and label the mirror window, raise the app's own."""
 import ctypes
 from ctypes import wintypes
 
@@ -29,6 +29,73 @@ _user32.MonitorFromWindow.restype = wintypes.HANDLE
 _user32.GetMonitorInfoW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_MonitorInfo)]
 _user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
                                  ctypes.c_int, ctypes.c_int, wintypes.UINT]
+
+
+_user32.IsIconic.argtypes = [wintypes.HWND]
+_user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+_user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+
+
+def bring_to_front(hwnd) -> None:
+    """Restore a window if minimised and raise it above the others, once.
+
+    Do not use pywebview's on_top for this: set from another thread it holds
+    Python's lock while waiting for the window thread, which is itself waiting
+    for that lock, and the app stops responding. ctypes releases the lock.
+    """
+    if _user32.IsIconic(hwnd):
+        _user32.ShowWindow(hwnd, 9)                     # SW_RESTORE
+    stay_put = 0x0001 | 0x0002                          # keep size and position
+    _user32.SetWindowPos(hwnd, wintypes.HWND(-1), 0, 0, 0, 0, stay_put)  # topmost
+    _user32.SetWindowPos(hwnd, wintypes.HWND(-2), 0, 0, 0, 0, stay_put)  # not
+    _user32.SetForegroundWindow(hwnd)
+
+
+_user32.SendMessageTimeoutW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM,
+                                        ctypes.c_void_p, wintypes.UINT, wintypes.UINT,
+                                        ctypes.POINTER(ctypes.c_size_t)]
+_user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+_user32.LoadImageW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT,
+                               ctypes.c_int, ctypes.c_int, wintypes.UINT]
+_user32.LoadImageW.restype = wintypes.HANDLE
+_icons = {}
+
+
+def device_label(name: str, model: str) -> str:
+    """The device's own name, else what kind of device it is, else "Device"."""
+    if name.strip():
+        return name.strip()
+    for kind in ("iPad", "iPhone", "iPod"):
+        if model.startswith(kind):
+            return kind
+    return "Mac" if "Mac" in model else "Device"
+
+
+def title_of(hwnd) -> str:
+    text = ctypes.create_unicode_buffer(256)
+    _user32.GetWindowTextW(hwnd, text, len(text))
+    return text.value
+
+
+def _send(hwnd, message: int, wparam: int, lparam) -> int:
+    """SendMessage that gives up if the other program is not responding."""
+    result = ctypes.c_size_t()
+    _user32.SendMessageTimeoutW(hwnd, message, wparam, lparam, 0x0002, 500,  # ABORTIFHUNG
+                                ctypes.byref(result))
+    return result.value
+
+
+def label(hwnd, title: str, icon_file: str) -> None:
+    """Give the engine's window a proper title and icon. Does nothing if done."""
+    if title_of(hwnd) == title:
+        return
+    # WM_SETICON: small icon for the title bar, big one for the taskbar.
+    for which, metric in ((0, 49), (1, 11)):            # SM_CXSMICON, SM_CXICON
+        side = _user32.GetSystemMetrics(metric)
+        if (icon_file, side) not in _icons:             # image icon, from file
+            _icons[icon_file, side] = _user32.LoadImageW(None, icon_file, 1, side, side, 0x10)
+        _send(hwnd, 0x0080, which, _icons[icon_file, side])
+    _send(hwnd, 0x000C, 0, ctypes.cast(ctypes.c_wchar_p(title), ctypes.c_void_p))  # WM_SETTEXT
 
 
 def fitted_size(aspect: float, max_width: int, max_height: int) -> tuple:
