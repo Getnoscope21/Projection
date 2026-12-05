@@ -12,7 +12,7 @@ def check(report_file=None) -> int:
     from webview.platforms import winforms  # noqa: F401  loads .NET and WebView2
 
     needed = [config.ENGINE_EXE, ui.ICON_FILE,
-              *(ui.PAGE.with_name(n) for n in ("index.html", "style.css", "app.js", "clouds.jpg")),
+              *(ui.PAGE.with_name(n) for n in ("index.html", "style.css", "app.js", "clouds.jpg", "clouds-wide.jpg")),
               config.ROOT / "tools" / "allow_firewall.ps1",
               config.ENGINE_BIN.parent / "lib" / "gstreamer-1.0"]
     missing = [str(path) for path in needed if not path.exists()]

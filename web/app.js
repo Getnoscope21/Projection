@@ -249,6 +249,10 @@ async function init() {
       drawerToggle($(button.getAttribute("aria-controls")), open);
     };
   }
+  // A mouse click should not leave the keyboard focus ring on a button.
+  for (const button of document.querySelectorAll(".button, .disclosure")) {
+    button.addEventListener("click", (event) => { if (event.detail) button.blur(); });
+  }
   $("power").onclick = () => api.toggle();
   $("record").onclick = () => record();
   $("folder").onclick = () => api.open_recordings();

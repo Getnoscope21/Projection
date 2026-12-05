@@ -1,4 +1,4 @@
-"""Paint the window's cloud background: web/clouds.jpg.
+"""Paint the window's cloud backgrounds: web/clouds.jpg and clouds-wide.jpg.
 
 A cloud bank built from many softly lit puffs, with the edges then stirred by
 noise to give the curls. Change SEED for other clouds, then run:
@@ -10,9 +10,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter
 
-OUTPUT = Path(__file__).resolve().parent.parent / "web" / "clouds.jpg"
+WEB = Path(__file__).resolve().parent.parent / "web"
 SEED = 7
-SIZE = (420, 760)          # painted small, then enlarged
 SKY_TOP, SKY_BOTTOM = (205, 210, 219), (233, 228, 225)
 SHADE, LIGHT = (196, 199, 207), (255, 254, 252)
 
@@ -27,6 +26,24 @@ MASSES = [
     (0.36, 1.42, 0.34, 0.21, 55),
     (0.10, 1.70, 0.36, 0.21, 45),
 ]
+
+# The same for wide windows: a bank rising on each side, thin in the middle.
+WIDE_MASSES = [
+    (0.50, 0.02, 0.10, 0.06, 12),
+    (0.04, 0.12, 0.10, 0.09, 40),
+    (0.12, 0.30, 0.12, 0.10, 55),
+    (0.27, 0.46, 0.13, 0.10, 50),
+    (0.45, 0.57, 0.15, 0.09, 45),
+    (0.64, 0.55, 0.13, 0.09, 40),
+    (0.84, 0.43, 0.12, 0.10, 55),
+    (0.97, 0.24, 0.10, 0.10, 45),
+    (0.08, 0.56, 0.16, 0.11, 45),
+    (0.92, 0.57, 0.16, 0.11, 45),
+]
+
+# file name, size painted (then doubled), cloud bank
+PICTURES = [("clouds.jpg", (420, 760), MASSES),
+            ("clouds-wide.jpg", (800, 450), WIDE_MASSES)]
 
 rng = random.Random(SEED)
 GRID = [[rng.random() for _ in range(256)] for _ in range(256)]
@@ -68,7 +85,7 @@ def puff_sprite(side: int = 192) -> Image.Image:
     return sprite
 
 
-def paint_puffs(width: int, height: int) -> Image.Image:
+def paint_puffs(width: int, height: int, masses: list) -> Image.Image:
     sky = Image.new("RGBA", (width, height))
     draw = ImageDraw.Draw(sky)
     for j in range(height):
@@ -76,7 +93,7 @@ def paint_puffs(width: int, height: int) -> Image.Image:
         draw.line([(0, j), (width, j)], fill=tuple(
             round(a + (b - a) * t) for a, b in zip(SKY_TOP, SKY_BOTTOM)) + (255,))
     sprite = puff_sprite()
-    for cx, cy, spread, radius, count in MASSES:
+    for cx, cy, spread, radius, count in masses:
         puffs = []
         for _ in range(count):
             x = (cx + rng.gauss(0, spread * 0.55)) * width
@@ -110,12 +127,14 @@ def stir(image: Image.Image) -> Image.Image:
 
 
 def main():
-    image = stir(paint_puffs(*SIZE))
-    image = image.resize((SIZE[0] * 2, SIZE[1] * 2), Image.BICUBIC)
-    image = image.filter(ImageFilter.GaussianBlur(1.4))
-    OUTPUT.parent.mkdir(exist_ok=True)
-    image.save(OUTPUT, quality=86)
-    print("Wrote", OUTPUT)
+    WEB.mkdir(exist_ok=True)
+    for name, size, masses in PICTURES:
+        rng.seed(SEED)
+        image = stir(paint_puffs(*size, masses))
+        image = image.resize((size[0] * 2, size[1] * 2), Image.BICUBIC)
+        image = image.filter(ImageFilter.GaussianBlur(1.4))
+        image.save(WEB / name, quality=86)
+        print("Wrote", WEB / name)
 
 
 if __name__ == "__main__":

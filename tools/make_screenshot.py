@@ -91,7 +91,7 @@ def rounded(image: Image.Image, radius: int) -> Image.Image:
 def main():
     folder = Path(tempfile.mkdtemp())
     try:
-        for name in ("style.css", "app.js", "clouds.jpg"):
+        for name in ("style.css", "app.js", "clouds.jpg", "clouds-wide.jpg"):
             shutil.copy2(ROOT / "web" / name, folder)
         shots = [rounded(shoot(folder, "closed", False), 24),
                  rounded(shoot(folder, "open", True), 24)]
