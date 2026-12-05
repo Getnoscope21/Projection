@@ -7,12 +7,16 @@ import ctypes
 import json
 import os
 import shlex
+import sys
 import time
 from pathlib import Path
 
 from . import APP_NAME
 
-ROOT = Path(__file__).resolve().parent.parent
+# Installed as an .exe, everything sits beside it; otherwise in the project folder.
+FROZEN = getattr(sys, "frozen", False)
+ROOT = (Path(sys.executable).parent if FROZEN
+        else Path(__file__).resolve().parent.parent)
 ENGINE_BIN = ROOT / "runtime" / "ucrt64" / "bin"
 ENGINE_EXE = ENGINE_BIN / "uxplay.exe"
 DATA_DIR = Path(os.environ.get("APPDATA", Path.home())) / APP_NAME

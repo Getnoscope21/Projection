@@ -18,16 +18,23 @@ from . import config
 NO_WINDOW = subprocess.CREATE_NO_WINDOW
 LOG_LIMIT = 1_000_000  # bytes before engine.log is rotated
 
-# Sends Ctrl+C to the engine's hidden console so it shuts down cleanly and
-# finishes any recording. Runs in a throwaway process so the app is unaffected.
-CTRL_C_HELPER = (
-    "import ctypes,sys\n"
-    "k=ctypes.windll.kernel32\n"
-    "k.FreeConsole()\n"
-    "if k.AttachConsole(int(sys.argv[1])):\n"
-    "    k.SetConsoleCtrlHandler(None,True)\n"
-    "    k.GenerateConsoleCtrlEvent(0,0)\n"
-)
+
+def send_ctrl_c(pid: int) -> None:
+    """Send Ctrl+C to the engine's hidden console, so it shuts down cleanly and
+    finishes any recording. Only call this in a throwaway process."""
+    kernel32 = ctypes.windll.kernel32
+    kernel32.FreeConsole()
+    if kernel32.AttachConsole(pid):
+        kernel32.SetConsoleCtrlHandler(None, True)
+        kernel32.GenerateConsoleCtrlEvent(0, 0)
+
+
+def ctrl_c_command(pid: int) -> list:
+    """How to run send_ctrl_c() in a process of its own."""
+    if config.FROZEN:
+        return [sys.executable, "--ctrl-c", str(pid)]     # handled by run.pyw
+    python = Path(sys.executable).with_name("python.exe")
+    return [str(python), str(config.ROOT / "run.pyw"), "--ctrl-c", str(pid)]
 
 
 def environment() -> dict:
@@ -142,10 +149,9 @@ class Engine:
         process, self.process = self.process, None
         if process is None or process.poll() is not None:
             return
-        python = Path(sys.executable).with_name("python.exe")
         try:
-            subprocess.run([str(python), "-c", CTRL_C_HELPER, str(process.pid)],
-                           creationflags=NO_WINDOW, timeout=5)
+            subprocess.run(ctrl_c_command(process.pid),
+                           creationflags=NO_WINDOW, timeout=15)
             process.wait(timeout=8)
         except subprocess.TimeoutExpired:
             process.kill()

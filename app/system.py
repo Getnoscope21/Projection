@@ -61,8 +61,11 @@ def autostart_enabled() -> bool:
 def set_autostart(enabled: bool) -> None:
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
         if enabled:
-            pythonw = Path(sys.executable).with_name("pythonw.exe")
-            command = f'"{pythonw}" "{config.ROOT / "run.pyw"}"'
+            if config.FROZEN:
+                command = f'"{sys.executable}"'
+            else:
+                pythonw = Path(sys.executable).with_name("pythonw.exe")
+                command = f'"{pythonw}" "{config.ROOT / "run.pyw"}"'
             winreg.SetValueEx(key, APP_NAME, 0, winreg.REG_SZ, command)
         else:
             try:
