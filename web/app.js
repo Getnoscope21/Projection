@@ -131,7 +131,7 @@ function showSaved() {
 
 async function reload() {
   const data = await api.init();
-  saved = { ...data.settings, autostart: data.autostart };
+  saved = { ...data.settings, autostart: data.autostart, start_menu: data.start_menu };
   showSaved();
 }
 
@@ -155,21 +155,71 @@ function toast(message) {
   toastTimer = setTimeout(() => $("toast").classList.remove("show"), 4000);
 }
 
+let askQueue = Promise.resolve();
+
+function setBackgroundInert(inert) {
+  for (const el of document.querySelectorAll("header, main, .applybar, .edge")) {
+    el.inert = inert;
+  }
+}
+
 function ask(question) {
-  asking = true;
-  $("question").textContent = question;
-  $("veil").hidden = false;
-  $("yes").focus();
-  return new Promise((resolve) => {
-    const answer = (value) => { $("veil").hidden = true; asking = false; resolve(value); };
+  const next = askQueue.then(() => new Promise((resolve) => {
+    asking = true;
+    setBackgroundInert(true);
+    $("question").textContent = question;
+    $("veil").hidden = false;
+    $("yes").focus();
+    const answer = (value) => {
+      document.removeEventListener("keydown", onKey);
+      $("veil").hidden = true;
+      setBackgroundInert(false);
+      asking = false;
+      resolve(value);
+    };
+    const onKey = (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        answer(false);
+      }
+    };
+    document.addEventListener("keydown", onKey);
     $("yes").onclick = () => answer(true);
     $("no").onclick = () => answer(false);
-  });
+  }));
+  askQueue = next.catch(() => {});
+  return next;
 }
 
 async function record(confirmed = false) {
   const result = await api.toggle_record(confirmed);
   if (result.confirm && await ask(result.confirm)) await record(true);
+}
+
+// ---- the window itself ---------------------------------------------------------
+function setUpWindow(name) {
+  $("windowTitle").textContent = name;
+  $("winMin").onclick = () => api.window_minimize();
+  $("winMax").onclick = () => api.window_maximize();
+  $("winClose").onclick = () => api.window_close();
+  $("titlebar").addEventListener("mousedown", (event) => {
+    if (event.button === 0 && event.detail === 1 && !event.target.closest("button")) {
+      api.window_drag("move");
+    }
+  });
+  $("titlebar").addEventListener("dblclick", (event) => {
+    if (!event.target.closest("button")) api.window_maximize();
+  });
+  for (const edge of document.querySelectorAll(".edge")) {
+    edge.addEventListener("mousedown", (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      api.window_drag(edge.dataset.edge);
+    });
+  }
+  for (const button of document.querySelectorAll(".caption")) {
+    button.addEventListener("click", () => button.blur());
+  }
 }
 
 // ---- state -------------------------------------------------------------------
@@ -189,6 +239,8 @@ function render(state) {
   $("power").classList.toggle("on", state.running);
   $("record").setAttribute("aria-pressed", state.record);
   text("recordText", state.record ? "Recording on" : "Record");
+  $("pip").setAttribute("aria-pressed", state.pip);
+  document.body.classList.toggle("maximized", state.maximized);
   $("firewall").hidden = state.firewall;
 
   const devices = JSON.stringify(state.audio);
@@ -221,6 +273,8 @@ async function poll() {
       await api.dismiss_prompt();
       record();
     }
+  } catch {
+    // Window may be closing or the bridge temporarily unavailable.
   } finally {
     setTimeout(poll, 400);
   }
@@ -231,6 +285,7 @@ async function init() {
   buildControls();
   const data = await api.init();
   document.title = data.name;
+  setUpWindow(data.name);
   if (data.background) $("sky").style.backgroundImage = `url("${data.background}")`;
   const same = (list) => list.map((item) => [item, item]);
   controls.resolution.options(same(data.choices.resolution));
@@ -239,7 +294,7 @@ async function init() {
   controls.pin_mode.options(data.choices.pin_mode.map((item, i) => [item, SHORT_PIN_LABELS[i]]));
   controls.fps.options([["30", "30 fps"], ["60", "60 fps"]]);
   controls.audio_device.options([["", "Windows default"]]);
-  saved = { ...data.settings, autostart: data.autostart };
+  saved = { ...data.settings, autostart: data.autostart, start_menu: data.start_menu };
   showSaved();
 
   for (const button of document.querySelectorAll(".disclosure")) {
@@ -255,6 +310,7 @@ async function init() {
   }
   $("power").onclick = () => api.toggle();
   $("record").onclick = () => record();
+  $("pip").onclick = () => api.toggle_pip();
   $("folder").onclick = () => api.open_recordings();
   $("allow").onclick = () => api.allow_firewall();
   $("apply").onclick = () => save();

@@ -17,6 +17,7 @@ import webview
 from PIL import Image, ImageDraw
 
 from . import APP_NAME, config, system, videowindow
+from .frame import Frame
 from .engine import Engine
 from .watchdog import Watchdog, local_addresses
 
@@ -44,12 +45,15 @@ class App:
         self.lock = threading.RLock()  # the page, the tray and the loop all act
         self.tasks = queue.Queue()     # work handed to the loop
         self.window = None
+        self._frame = None
         self.tray = None
         self.stopping = False
         self.wanted = False            # the user wants the receiver on
         self.client = ""
         self.pin = ""
         self._next_label = 0.0
+        self.aspect = 0.0              # of the picture being mirrored
+        self._pip = {}                 # window -> (aspect placed, rect before)
         self.phase = "stopped"         # stopped, waiting, ready, connected, pin, error
         self.status = "Stopped"
         self.detail = ""
@@ -70,6 +74,8 @@ class App:
 
     # ---- actions --------------------------------------------------------
     def start(self):
+        if self.stopping:
+            return
         self.wanted = True
         if self.engine.running:
             return
@@ -89,6 +95,10 @@ class App:
             self._set("error", "Could not start", str(error))
             return
         self.watchdog.started(addresses)
+        self.aspect = 0.0
+        self.video = ""
+        self._shape = None
+        self._pip = {}
         self.client = ""
         self.pin = ""
         self.recording_note = ""
@@ -100,6 +110,10 @@ class App:
         self.client = ""
         self.pin = ""
         self.stats = ""
+        self.video = ""
+        self.aspect = 0.0
+        self._shape = None
+        self._pip = {}
         self.recording_note = ""
         self._set("stopped", "Stopped", "")
         self._set_tray("gray")
@@ -123,6 +137,12 @@ class App:
         self.restart_if_running()
         return {}
 
+    def toggle_pip(self):
+        """Changes the mirror window only, so nothing restarts or disconnects."""
+        self.settings["pip"] = not self.settings["pip"]
+        config.save(self.settings)
+        self._next_label = 0.0         # act at the next tick
+
     def apply(self, changes: dict, confirmed=False) -> dict:
         """Save the settings the page changed. Returns {"error"}, {"confirm"} or {}."""
         new = dict(self.settings)
@@ -139,13 +159,26 @@ class App:
                    and config.restart_key(new) != config.restart_key(self.settings))
         if restart and self.client and not confirmed:
             return {"confirm": "Applying this disconnects the current device."}
+        previous_fit = self.settings["picture_fit"]
         self.settings = new
         config.save(new)
         if "autostart" in changes:
             system.set_autostart(bool(changes["autostart"]))
+        if "start_menu" in changes:
+            try:
+                system.set_start_menu(bool(changes["start_menu"]))
+            except Exception as error:
+                return {"error": f"Could not update Start menu shortcut: {error}"}
         self.version += 1
         if restart:
             self.restart_if_running()
+        elif self.engine.running and new["picture_fit"] != previous_fit:
+            if new["picture_fit"] == config.FIT_WINDOW and not new["pip"] and self.aspect > 0:
+                self._shape = (self.aspect, 20, 0.0)
+            else:
+                self._shape = None
+            if new["pip"]:
+                self._next_label = 0.0
         return {}
 
     def open_recordings(self):
@@ -171,8 +204,10 @@ class App:
         threading.Thread(target=find, daemon=True).start()
 
     def quit(self):
-        self.stopping = True
-        self.engine.stop()
+        with self.lock:
+            self.stopping = True
+            self.wanted = False
+            self.engine.stop()
         if self.tray:
             self.tray.stop()
         if self.window:
@@ -191,24 +226,30 @@ class App:
         self._set_tray("#2e9e5b")
 
     def snapshot(self, since: int = 0) -> dict:
-        return {
-            "phase": self.phase, "status": self.status, "detail": self.detail,
-            "pin": self.pin, "stats": self.stats, "note": self.recording_note,
-            "running": self.wanted, "record": self.settings["record"],
-            "firewall": self.firewall_ok, "prompt": self.prompt,
-            "version": self.version, "audio": list(self.audio_devices.items()),
-            "log": [line for number, line in list(self.log) if number > since],
-            "logCount": self.log_count,
-        }
+        with self.lock:
+            return {
+                "phase": self.phase, "status": self.status, "detail": self.detail,
+                "pin": self.pin, "stats": self.stats, "note": self.recording_note,
+                "running": self.wanted, "record": self.settings["record"],
+                "pip": self.settings["pip"],
+                "maximized": bool(self._frame and self._frame.maximized),
+                "firewall": self.firewall_ok, "prompt": self.prompt,
+                "version": self.version, "audio": list(self.audio_devices.items()),
+                "log": [line for number, line in self.log if number > since],
+                "logCount": self.log_count,
+            }
 
     def _append_log(self, line):
         self.log_count += 1
         self.log.append((self.log_count, line))
 
-    def _handle(self, kind, values):
+    def _handle(self, process, kind, values):
+        if process is not self.engine.process:
+            return
         if kind == "log":
-            self._append_log(values[0])
-            self._note_recording(values[0])
+            if values:
+                self._append_log(values[0])
+                self._note_recording(values[0])
         elif kind == "connected":
             model, name = (values + ["", ""])[:2]
             self.client = videowindow.device_label(name, model)
@@ -217,29 +258,36 @@ class App:
         elif kind == "disconnected" and (self.client or self.pin):
             self.client = ""
             self._ready()
-        elif kind == "pin":
+        elif kind == "pin" and values:
             self.pin = values[0]
             self._set("pin", "Enter this PIN", "Type it on your device.")
             self.show()
-        elif kind == "video":
-            self.video = f"{values[0]} × {values[1]}  {values[2]}"
-            if self.settings["picture_fit"] == config.FIT_WINDOW:
-                aspect = int(values[0]) / max(int(values[1]), 1)
-                self._shape = (aspect, 20, 0.0)
-        elif kind == "stats":
-            fps, kbps = values
-            self.stats = (f"{self.video}  ·  {float(fps):.0f} fps  ·  "
-                          f"{float(kbps) / 1000:.1f} Mbit/s")
-        elif kind == "exited" and values[0] is self.engine.process:
+        elif kind == "video" and len(values) >= 3:
+            try:
+                width, height = int(values[0]), int(values[1])
+            except ValueError:
+                return
+            self.video = f"{width} × {height}  {values[2]}"
+            self.aspect = width / max(height, 1)
+            if self.settings["picture_fit"] == config.FIT_WINDOW and not self.settings["pip"]:
+                self._shape = (self.aspect, 20, 0.0)
+        elif kind == "stats" and len(values) >= 2:
+            try:
+                fps, kbps = float(values[0]), float(values[1])
+            except ValueError:
+                return
+            self.stats = f"{self.video}  ·  {fps:.0f} fps  ·  {kbps / 1000:.1f} Mbit/s"
+        elif kind == "exited":
             self.engine.process = None
+            code = values[0] if values else -1
             if self.watchdog.may_restart_after_crash(time.monotonic()):
-                self._append_log(f"Engine exited with code {values[1]}; restarting.")
+                self._append_log(f"Engine exited with code {code}; restarting.")
                 self.client = ""
                 self.start()
                 return
             self.stop()
             self._set("error", "The engine stopped unexpectedly",
-                      f"Exit code {values[1]}. See the log under Options.")
+                      f"Exit code {code}. See the log under Options.")
 
     def _note_recording(self, line):
         """Show whether a recording really started, from the engine's messages."""
@@ -251,23 +299,51 @@ class App:
         elif "Mux pipeline error" in line:
             self.recording_note = "Recording failed. See the log under Options."
 
-    def _shape_window(self, now):
-        """The mirror window appears shortly after the picture size is known."""
-        aspect, tries, due = self._shape
-        if now < due:
-            return
-        found = (videowindow.windows_of(self.engine.process.pid)
-                 if self.engine.running and aspect > 0 else [])
-        for window in found:
-            videowindow.shape(window, aspect)
-        retry = not found and tries and self.engine.running
-        self._shape = (aspect, tries - 1, now + 0.25) if retry else None
+    def _run_window_work(self, shape_job, mirror_job):
+        """Operate on the engine's foreign window without holding self.lock."""
+        if shape_job is not None:
+            pid, aspect, tries = shape_job
+            found = videowindow.windows_of(pid) if aspect > 0 else []
+            for window in found:
+                videowindow.shape(window, aspect)
+            with self.lock:
+                if self.engine.pid == pid and self._shape is None and not found and tries > 0:
+                    self._shape = (aspect, tries - 1, time.monotonic() + 0.25)
 
-    def _label_mirror(self):
-        """The engine's window is otherwise called "Direct3D11 renderer"."""
-        title = f"{self.client or 'Device'} - Connected"
-        for window in videowindow.windows_of(self.engine.process.pid):
-            videowindow.label(window, title, str(ICON_FILE))
+        if mirror_job is not None:
+            pid, title, pip_enabled, aspect, picture_fit, pip_state = mirror_job
+            windows = videowindow.windows_of(pid)
+            reschedule_shape = False
+            for window in windows:
+                # Otherwise it is called "Direct3D11 renderer".
+                videowindow.label(window, title, str(ICON_FILE))
+                if not pip_enabled:
+                    if window in pip_state:
+                        saved = pip_state.pop(window)[1]
+                        videowindow.leave_picture_in_picture(window, saved)
+                        rect = saved[0] if isinstance(saved, tuple) and len(saved) == 2 and isinstance(saved[0], tuple) else saved
+                        if (not rect or rect[2] <= 0 or rect[3] <= 0) and picture_fit == config.FIT_WINDOW and aspect > 0:
+                            reschedule_shape = True
+                else:
+                    pip_aspect = aspect
+                    if picture_fit == config.FIT_FILL:    # cropped to the screen
+                        width, height = config.screen_aspect().split("/")
+                        pip_aspect = int(width) / max(int(height), 1)
+                    placed = pip_state.get(window)
+                    # Place it once, and again if the device is turned; otherwise leave it
+                    # wherever you have dragged or resized it to.
+                    if placed is None or placed[0] != pip_aspect:
+                        before = placed[1] if placed else videowindow.window_state(window)
+                        if videowindow.picture_in_picture(window, pip_aspect):
+                            pip_state[window] = (pip_aspect, before)
+                    elif not videowindow.is_topmost(window):
+                        videowindow.keep_on_top(window)
+            updated_pip = {w: v for w, v in pip_state.items() if w in windows}
+            with self.lock:
+                if self.engine.pid == pid:
+                    self._pip = updated_pip
+                    if reschedule_shape and self._shape is None:
+                        self._shape = (aspect, 20, time.monotonic() + 0.3)
 
     def _watch(self):
         """Start, or restart, the engine when needed."""
@@ -284,7 +360,7 @@ class App:
             self.start()
 
     def tick(self):
-        """One turn of the background loop."""
+        """One turn of the background loop. Returns foreign-window work to run unlocked."""
         now = time.monotonic()
         if system.show_requested():
             self.show()
@@ -295,35 +371,75 @@ class App:
             if self.engine.events.empty():
                 break
             self._handle(*self.engine.events.get())
-        if self._shape:
-            self._shape_window(now)
-        if now >= self._next_label and self.engine.running:
+        pid = self.engine.pid
+        shape_job = None
+        if self._shape and now >= self._shape[2]:
+            aspect, tries, _ = self._shape
+            self._shape = None
+            if pid is not None and aspect > 0:
+                shape_job = (pid, aspect, tries)
+        mirror_job = None
+        if now >= self._next_label and pid is not None:
             self._next_label = now + 0.5       # the window can be recreated
-            self._label_mirror()
+            mirror_job = (
+                pid,
+                f"{self.client or 'Device'} - Connected",
+                self.settings["pip"],
+                self.aspect,
+                self.settings["picture_fit"],
+                dict(self._pip),
+            )
         if now >= self._next_watch:
             self._next_watch = now + 5
             self._watch()
         if now < self._firewall_until and now >= self._next_firewall:
             self._next_firewall = now + 3
             self.check_firewall()
+        return shape_job, mirror_job
 
     def _loop(self):
+        # Not under the lock: this waits for the window to appear.
+        if self.window and self.window.events.shown.wait(20):
+            frame = self.frame()
+            if frame:
+                frame.allow_minimize()
         with self.lock:
             self.check_firewall()
             self.find_audio_devices()
             if self.settings["receive_on_launch"]:
                 self.start()
         while not self.stopping:
-            with self.lock:
-                if not self.stopping:
-                    self.tick()
+            shape_job = mirror_job = None
+            try:
+                with self.lock:
+                    if not self.stopping:
+                        shape_job, mirror_job = self.tick()
+                if not self.stopping and (shape_job is not None or mirror_job is not None):
+                    self._run_window_work(shape_job, mirror_job)
+            except Exception as error:
+                with self.lock:
+                    self._append_log(f"Internal error: {error}")
             time.sleep(0.1)
 
     # ---- window and tray ------------------------------------------------
+    def frame(self):
+        """Handles for the window itself, which draws its own title bar."""
+        with self.lock:
+            if self._frame is None and self.window and getattr(self.window, "native", None):
+                self._frame = Frame(self.window.native.Handle.ToInt64())
+            return self._frame
+
     def show(self):
         if self.window and not self.stopping:
             self.window.show()
-            videowindow.bring_to_front(self.window.native.Handle.ToInt64())
+            frame = self.frame()
+            if frame:
+                frame.allow_minimize()
+                videowindow.bring_to_front(frame.hwnd)
+
+    def close_window(self):
+        """The title bar's X: to the tray."""
+        self.window.hide()
 
     def _on_closing(self):
         """Closing the window keeps the app in the tray."""
@@ -345,6 +461,8 @@ class App:
         menu = pystray.Menu(
             pystray.MenuItem("Open", on_loop(self.show), default=True),
             pystray.MenuItem("Start / stop receiving", on_loop(self.toggle)),
+            pystray.MenuItem("Picture in picture", on_loop(self.toggle_pip),
+                             checked=lambda _: self.settings["pip"]),
             pystray.MenuItem("Recording", on_loop(self._tray_record),
                              checked=lambda _: self.settings["record"]),
             # Not on the loop: closing the window must not hold the lock.
@@ -361,7 +479,8 @@ class App:
         self.window = webview.create_window(
             APP_NAME, url=PAGE.as_uri(), js_api=Api(self), width=width,
             height=height, min_size=(380, 540), background_color="#eef0f4",
-            hidden=options.pop("hidden", self.settings["start_minimized"]), **options)
+            hidden=options.pop("hidden", self.settings["start_minimized"]),
+            frameless=True, easy_drag=False, **options)
         self.window.events.closing += self._on_closing
         return self.window
 
@@ -390,10 +509,13 @@ class Api:
     def init(self) -> dict:
         app = self._app
         background = next((p for p in BACKGROUNDS if p.exists()), None)
+        with app.lock:
+            settings = dict(app.settings)
         return {
             "name": APP_NAME,
-            "settings": app.settings,
+            "settings": settings,
             "autostart": system.autostart_enabled(),
+            "start_menu": system.start_menu_enabled(),
             "background": background.as_uri() if background else "",
             "choices": {
                 "resolution": list(config.RESOLUTIONS),
@@ -404,7 +526,7 @@ class Api:
         }
 
     def poll(self, since=0) -> dict:
-        return self._app.snapshot(since)       # reads only, so never waits
+        return self._app.snapshot(since)
 
     def toggle(self):
         with self._app.lock:
@@ -414,6 +536,28 @@ class Api:
         with self._app.lock:
             self._app.prompt = ""
             return self._app.toggle_record(confirmed)
+
+    def window_minimize(self):
+        frame = self._app.frame()
+        if frame:
+            frame.minimize()
+
+    def window_maximize(self):
+        frame = self._app.frame()
+        if frame:
+            frame.toggle_maximize()
+
+    def window_close(self):
+        self._app.close_window()
+
+    def window_drag(self, mode):
+        frame = self._app.frame()
+        if frame:
+            frame.drag(mode)               # returns when the button is released
+
+    def toggle_pip(self):
+        with self._app.lock:
+            self._app.toggle_pip()
 
     def dismiss_prompt(self):
         self._app.prompt = ""

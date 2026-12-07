@@ -10,7 +10,8 @@ if not exist engine\UxPlay\CMakeLists.txt (
   git -C engine\UxPlay apply --ignore-whitespace ..\gui-status.patch || goto :failed
 )
 .venv\Scripts\python.exe tools\build_engine.py || goto :failed
-echo Done. Start "Mirror Receiver.cmd".
+.venv\Scripts\python.exe -c "from app.system import set_start_menu; set_start_menu(True)" || goto :failed
+echo Done. Start Projection from the Start menu or "Mirror Receiver.cmd".
 pause
 exit /b 0
 :failed

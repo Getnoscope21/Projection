@@ -8,13 +8,25 @@ _ENUM = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 GWL_STYLE = -16
 WS_CAPTION = 0x00C00000
 SWP_NOZORDER_NOACTIVATE = 0x0004 | 0x0010
+SWP_ASYNC_NOZORDER_NOACTIVATE = SWP_NOZORDER_NOACTIVATE | 0x4000
 MONITOR_DEFAULTTONEAREST = 2
 FILL = 0.9  # share of the monitor's work area the window may cover
+PIP_BOX = (0.28, 0.40)      # picture in picture: largest share of width, height
+PIP_MARGIN = 16
+HWND_TOPMOST, HWND_NOTOPMOST = -1, -2
+# Posted to the other program's window, so a busy engine cannot block the app.
+SWP_PIP = 0x0010 | 0x4000                       # NOACTIVATE | ASYNCWINDOWPOS
 
 
 class _MonitorInfo(ctypes.Structure):
     _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
                 ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+
+
+class _WindowPlacement(ctypes.Structure):
+    _fields_ = [("length", wintypes.UINT), ("flags", wintypes.UINT),
+                ("showCmd", wintypes.UINT), ("ptMinPosition", wintypes.POINT),
+                ("ptMaxPosition", wintypes.POINT), ("rcNormalPosition", wintypes.RECT)]
 
 
 _user32.EnumWindows.argtypes = [_ENUM, wintypes.LPARAM]
@@ -33,6 +45,8 @@ _user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, cty
 
 _user32.IsIconic.argtypes = [wintypes.HWND]
 _user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+_user32.ShowWindowAsync.argtypes = [wintypes.HWND, ctypes.c_int]
+_user32.GetWindowPlacement.argtypes = [wintypes.HWND, ctypes.POINTER(_WindowPlacement)]
 _user32.SetForegroundWindow.argtypes = [wintypes.HWND]
 
 
@@ -93,16 +107,22 @@ def label(hwnd, title: str, icon_file: str) -> None:
     for which, metric in ((0, 49), (1, 11)):            # SM_CXSMICON, SM_CXICON
         side = _user32.GetSystemMetrics(metric)
         if (icon_file, side) not in _icons:             # image icon, from file
-            _icons[icon_file, side] = _user32.LoadImageW(None, icon_file, 1, side, side, 0x10)
-        _send(hwnd, 0x0080, which, _icons[icon_file, side])
+            handle = _user32.LoadImageW(None, icon_file, 1, side, side, 0x10)
+            if handle:
+                _icons[icon_file, side] = handle
+        icon = _icons.get((icon_file, side))
+        if icon:
+            _send(hwnd, 0x0080, which, icon)
     _send(hwnd, 0x000C, 0, ctypes.cast(ctypes.c_wchar_p(title), ctypes.c_void_p))  # WM_SETTEXT
 
 
 def fitted_size(aspect: float, max_width: int, max_height: int) -> tuple:
     """The largest (width, height) with this aspect ratio inside the limits."""
+    if aspect <= 0 or max_width <= 0 or max_height <= 0:
+        return 0, 0
     if max_width / max_height > aspect:
-        return round(max_height * aspect), max_height
-    return max_width, round(max_width / aspect)
+        return max(1, round(max_height * aspect)), max_height
+    return max_width, max(1, round(max_width / aspect))
 
 
 def windows_of(pid: int, visible_only: bool = True) -> list:
@@ -123,22 +143,120 @@ def windows_of(pid: int, visible_only: bool = True) -> list:
 
 
 def shape(hwnd, aspect: float) -> bool:
-    """Resize and centre one window. Maximised and full-screen ones are left alone."""
-    if _user32.IsZoomed(hwnd) or _user32.GetWindowLongW(hwnd, GWL_STYLE) & WS_CAPTION != WS_CAPTION:
+    """Resize and centre one window. Maximised, minimised and full-screen ones are left alone."""
+    if aspect <= 0 or _user32.IsIconic(hwnd) or _user32.IsZoomed(hwnd) or not _framed(hwnd):
         return False
     outer, client = wintypes.RECT(), wintypes.RECT()
-    _user32.GetWindowRect(hwnd, ctypes.byref(outer))
-    _user32.GetClientRect(hwnd, ctypes.byref(client))
-    frame_width = outer.right - outer.left - client.right
-    frame_height = outer.bottom - outer.top - client.bottom
+    if not _user32.GetWindowRect(hwnd, ctypes.byref(outer)):
+        return False
+    if not _user32.GetClientRect(hwnd, ctypes.byref(client)):
+        return False
+    frame_width = max(0, outer.right - outer.left - client.right)
+    frame_height = max(0, outer.bottom - outer.top - client.bottom)
     monitor = _MonitorInfo(cbSize=ctypes.sizeof(_MonitorInfo))
-    _user32.GetMonitorInfoW(_user32.MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
-                            ctypes.byref(monitor))
+    mon = _user32.MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)
+    if not mon or not _user32.GetMonitorInfoW(mon, ctypes.byref(monitor)):
+        return False
     work = monitor.rcWork
-    width, height = fitted_size(aspect,
-                                int((work.right - work.left) * FILL) - frame_width,
-                                int((work.bottom - work.top) * FILL) - frame_height)
+    max_w = int((work.right - work.left) * FILL) - frame_width
+    max_h = int((work.bottom - work.top) * FILL) - frame_height
+    width, height = fitted_size(aspect, max_w, max_h)
+    if width <= 0 or height <= 0:
+        return False
     width, height = width + frame_width, height + frame_height
     return bool(_user32.SetWindowPos(
         hwnd, None, (work.left + work.right - width) // 2,
-        (work.top + work.bottom - height) // 2, width, height, SWP_NOZORDER_NOACTIVATE))
+        (work.top + work.bottom - height) // 2, width, height, SWP_ASYNC_NOZORDER_NOACTIVATE))
+
+
+def _framed(hwnd) -> bool:
+    """False for a full-screen window, which has no title bar."""
+    return _user32.GetWindowLongW(hwnd, GWL_STYLE) & WS_CAPTION == WS_CAPTION
+
+
+def window_rect(hwnd) -> tuple:
+    """(left, top, width, height)"""
+    rect = wintypes.RECT()
+    if not _user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+        return 0, 0, 0, 0
+    return rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
+
+
+def window_state(hwnd) -> tuple:
+    """Return ((left, top, width, height), maximized) in screen coordinates."""
+    maximized = bool(_user32.IsZoomed(hwnd))
+    if maximized:
+        placement = _WindowPlacement(length=ctypes.sizeof(_WindowPlacement))
+        if _user32.GetWindowPlacement(hwnd, ctypes.byref(placement)):
+            r = placement.rcNormalPosition
+            info = _MonitorInfo(cbSize=ctypes.sizeof(_MonitorInfo))
+            mon = _user32.MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)
+            if mon and _user32.GetMonitorInfoW(mon, ctypes.byref(info)):
+                dx = info.rcWork.left - info.rcMonitor.left
+                dy = info.rcWork.top - info.rcMonitor.top
+                return (r.left + dx, r.top + dy, r.right - r.left, r.bottom - r.top), True
+            return (r.left, r.top, r.right - r.left, r.bottom - r.top), True
+    return window_rect(hwnd), maximized
+
+
+def is_topmost(hwnd) -> bool:
+    return bool(_user32.GetWindowLongW(hwnd, -20) & 0x8)      # WS_EX_TOPMOST
+
+
+def keep_on_top(hwnd) -> None:
+    if _framed(hwnd) and not _user32.IsIconic(hwnd):
+        _user32.SetWindowPos(hwnd, wintypes.HWND(HWND_TOPMOST), 0, 0, 0, 0,
+                             SWP_PIP | 0x0001 | 0x0002)      # keep size and place
+
+
+def picture_in_picture(hwnd, aspect: float = 0) -> bool:
+    """Small, bottom right, above other windows. Not while full screen or minimised.
+
+    aspect 0 keeps the window's present shape.
+    """
+    if not _framed(hwnd) or _user32.IsIconic(hwnd):
+        return False
+    if _user32.IsZoomed(hwnd):
+        _user32.ShowWindowAsync(hwnd, 4)                     # SW_SHOWNOACTIVATE
+    outer, client = wintypes.RECT(), wintypes.RECT()
+    if not _user32.GetWindowRect(hwnd, ctypes.byref(outer)):
+        return False
+    if not _user32.GetClientRect(hwnd, ctypes.byref(client)):
+        return False
+    frame_width = max(0, outer.right - outer.left - client.right)
+    frame_height = max(0, outer.bottom - outer.top - client.bottom)
+    monitor = _MonitorInfo(cbSize=ctypes.sizeof(_MonitorInfo))
+    mon = _user32.MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)
+    if not mon or not _user32.GetMonitorInfoW(mon, ctypes.byref(monitor)):
+        return False
+    work = monitor.rcWork
+    fallback_aspect = (client.right / client.bottom) if client.right > 0 and client.bottom > 0 else 16 / 9
+    width, height = fitted_size(aspect if aspect > 0 else fallback_aspect,
+                                int((work.right - work.left) * PIP_BOX[0]),
+                                int((work.bottom - work.top) * PIP_BOX[1]))
+    if width <= 0 or height <= 0:
+        return False
+    width, height = width + frame_width, height + frame_height
+    return bool(_user32.SetWindowPos(
+        hwnd, wintypes.HWND(HWND_TOPMOST), work.right - width - PIP_MARGIN,
+        work.bottom - height - PIP_MARGIN, width, height, SWP_PIP))
+
+
+def leave_picture_in_picture(hwnd, state) -> None:
+    """Back to an ordinary window where it was before."""
+    if not _framed(hwnd):
+        # Full-screen window: only clear topmost without disturbing its geometry.
+        _user32.SetWindowPos(hwnd, wintypes.HWND(HWND_NOTOPMOST), 0, 0, 0, 0,
+                             SWP_PIP | 0x0001 | 0x0002)
+        return
+    if isinstance(state, tuple) and len(state) == 2 and isinstance(state[0], tuple):
+        rect, maximized = state
+    else:
+        rect, maximized = state, False
+    if rect and rect[2] > 0 and rect[3] > 0:
+        _user32.SetWindowPos(hwnd, wintypes.HWND(HWND_NOTOPMOST), *rect, SWP_PIP)
+    else:
+        _user32.SetWindowPos(hwnd, wintypes.HWND(HWND_NOTOPMOST), 0, 0, 0, 0,
+                             SWP_PIP | 0x0001 | 0x0002)
+    if maximized:
+        _user32.ShowWindowAsync(hwnd, 3)                     # SW_MAXIMIZE

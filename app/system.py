@@ -12,6 +12,17 @@ from . import APP_NAME, config
 from .engine import NO_WINDOW, environment
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+SHORTCUT_NAME = "Projection.lnk"
+
+CREATE_SHORTCUT = r"""
+$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:SHORTCUT_PATH)
+$s.TargetPath = $env:SHORTCUT_TARGET
+$s.Arguments = $env:SHORTCUT_ARGS
+$s.WorkingDirectory = $env:SHORTCUT_WORKDIR
+$s.IconLocation = $env:SHORTCUT_ICON
+$s.Description = $env:SHORTCUT_DESC
+$s.Save()
+"""
 
 _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 _kernel32.CreateMutexW.restype = wintypes.HANDLE
@@ -78,6 +89,53 @@ def refresh_autostart() -> None:
     """Point "Start with Windows" at the installed app, not an older copy."""
     if config.FROZEN and autostart_enabled():
         set_autostart(True)
+
+
+def _start_menu_paths() -> tuple:
+    user = Path(os.environ.get("APPDATA", Path.home())) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / SHORTCUT_NAME
+    common = Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / SHORTCUT_NAME
+    return user, common
+
+
+def start_menu_enabled() -> bool:
+    user, common = _start_menu_paths()
+    return user.exists() or common.exists()
+
+
+def set_start_menu(enabled: bool) -> None:
+    user, common = _start_menu_paths()
+    if enabled:
+        if common.exists() and not user.exists() and config.FROZEN:
+            return
+        user.parent.mkdir(parents=True, exist_ok=True)
+        if config.FROZEN:
+            target = sys.executable
+            args = ""
+            icon = f"{sys.executable},0"
+        else:
+            target = str(Path(sys.executable).with_name("pythonw.exe"))
+            args = f'"{config.ROOT / "run.pyw"}"'
+            icon = str(config.ROOT / "assets" / "icon.ico")
+        env = dict(
+            os.environ,
+            SHORTCUT_PATH=str(user),
+            SHORTCUT_TARGET=target,
+            SHORTCUT_ARGS=args,
+            SHORTCUT_WORKDIR=str(config.ROOT),
+            SHORTCUT_ICON=icon,
+            SHORTCUT_DESC="AirPlay screen mirroring receiver",
+        )
+        subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", CREATE_SHORTCUT],
+            env=env, capture_output=True, check=True, creationflags=NO_WINDOW)
+    else:
+        for path in (user, common):
+            try:
+                path.unlink()
+            except OSError:
+                pass
+    # Tell Windows Shell / Start Menu that the Programs folder changed.
+    ctypes.windll.shell32.SHChangeNotify(0x00001000, 0x1005, str(user.parent), None)
 
 
 def firewall_allowed() -> bool:

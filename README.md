@@ -26,6 +26,7 @@ Receiver**.
 - Choice of how the picture fits: shape the window, fill, or stretch
 - Low-delay mode and sound output selection
 - Recording to MP4
+- Picture in picture: a small mirror window that stays on top
 - Live resolution, frame rate and bitrate
 - A frosted-glass window over clouds, or over your own picture
 - Tray icon and optional start with Windows
@@ -64,10 +65,11 @@ Open **Options**. After a change, press **Save changes**.
 
 | Setting | Where |
 |---|---|
-| Name, PIN, quality, frame rate, picture fit, sound, low delay, start with Windows | Options |
+| Name, PIN, quality, frame rate, picture fit, sound, low delay, start with Windows, Start menu shortcut | Options |
 | Full screen, startup behaviour, recording folder, YouTube casting, renderer, extra engine options | Options > More |
 | Engine messages | Options > Log |
 | Recording on or off | **Record** button |
+| Small always-on-top mirror window | **Picture in picture** button, or the tray menu |
 
 To use your own background, save it as `background.jpg` or `background.png` in
 `%APPDATA%\Mirror Receiver` and restart the app.
@@ -116,7 +118,8 @@ setup.cmd
 
 `setup.cmd` downloads the compiler and GStreamer into `runtime\` (about 370 MB
 to download, 2.4 GB on disk), fetches the UxPlay source, applies this project's
-patch and builds the engine. Start the app with `Mirror Receiver.cmd`.
+patch, builds the engine, and adds **Projection** to your Start menu. Start the
+app from the Start menu or with `Mirror Receiver.cmd`.
 
 To make the installer, install [Inno Setup 6](https://jrsoftware.org/isinfo.php),
 then:

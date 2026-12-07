@@ -1,5 +1,6 @@
 /* Frosted glass over clouds. Colours and shapes are the variables below. */
 :root {
+  color-scheme: light;
   --ink: #1c2434;
   --soft: #5d677a;
   --accent: #2f7cf6;
@@ -34,7 +35,7 @@ body {
 }
 
 /* A centred column, however large the window is. */
-main { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 460px; margin: auto; padding: 16px 16px 84px; }
+main { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 460px; margin: auto; padding: 48px 16px 84px; }
 
 .glass {
   background: var(--glass);
@@ -98,6 +99,11 @@ h1 { font: 600 23px/1.25 "Segoe UI Variable Display", "Segoe UI", sans-serif; ov
 .hero .primary { width: 100%; margin-top: 20px; padding: 13px; font-size: 15px; }
 .pair { display: flex; gap: 10px; margin-top: 10px; }
 .pair .button { flex: 1; }
+
+.button.wide { display: flex; width: 100%; margin-top: 10px; justify-content: center; align-items: center; gap: 8px; }
+.button.wide svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.button.wide svg .solid { fill: currentColor; stroke: none; }
+.button.wide[aria-pressed="true"] { background: var(--accent); border-color: transparent; color: #fff; }
 
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #9aa2b3; margin-right: 8px; }
 #record[aria-pressed="true"] .dot { background: #e04343; animation: blink 1.6s ease-in-out infinite; }
@@ -201,6 +207,7 @@ pre {
 
 .applybar {
   position: fixed;
+  z-index: 9;
   left: 0;
   right: 0;
   margin: auto;
@@ -218,11 +225,12 @@ pre {
 
 .toast {
   position: fixed;
+  z-index: 15;
   left: 0;
   right: 0;
   margin: auto;
   width: min(428px, 100% - 32px);
-  top: 12px;
+  top: 46px;
   padding: 11px 16px;
   border-radius: 14px;
   background: #b93838;
@@ -234,7 +242,7 @@ pre {
 }
 .toast.show { transform: none; visibility: visible; transition: transform 0.35s var(--ease); }
 
-.veil { position: fixed; inset: 0; display: grid; place-items: center; padding: 28px; background: rgba(28, 36, 52, 0.22); }
+.veil { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 28px; background: rgba(28, 36, 52, 0.22); }
 .dialog { padding: 20px; background: rgba(255, 255, 255, 0.86); text-align: center; width: 100%; max-width: 380px; }
 .dialog .pair { margin-top: 16px; }
 
@@ -249,6 +257,57 @@ pre {
 @media (min-width: 1600px) and (min-height: 1200px) {
   main, .applybar, .dialog { zoom: 1.45; }
 }
+
+/* No scrollbar on the window; wheel, touchpad and keys still scroll. The log
+   keeps a thin one so you can see there is more. */
+html::-webkit-scrollbar, body::-webkit-scrollbar { display: none; }
+pre::-webkit-scrollbar { width: 10px; }
+pre::-webkit-scrollbar-thumb { background: rgba(40, 55, 85, 0.25); border: 3px solid transparent; border-radius: 999px; background-clip: padding-box; }
+
+/* The title bar: the same clouds, so the window is one surface. */
+.titlebar {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 10;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 12px;
+  font-size: 12px;
+  color: var(--soft);
+  background: linear-gradient(rgba(238, 240, 244, 0.72), rgba(238, 240, 244, 0.28));
+  backdrop-filter: blur(14px);
+}
+.titlebar img { width: 16px; height: 16px; pointer-events: none; }
+.titlebar span { flex: 1; white-space: nowrap; overflow: hidden; }
+.caption {
+  align-self: stretch;
+  width: 44px;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  cursor: default;
+  transition: background 0.15s;
+}
+.caption svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; }
+.caption:hover { background: rgba(40, 55, 85, 0.10); }
+.caption.close:hover { background: #d9443f; color: #fff; }
+.shrink, .maximized .grow { display: none; }
+.maximized .shrink { display: block; }
+
+/* Invisible strips along the edges, for resizing. */
+.edge { position: fixed; z-index: 11; }
+.edge.left { left: 0; top: 36px; bottom: 12px; width: 5px; cursor: ew-resize; }
+.edge.right { right: 0; top: 36px; bottom: 12px; width: 5px; cursor: ew-resize; }
+.edge.bottom { left: 12px; right: 12px; bottom: 0; height: 5px; cursor: ns-resize; }
+.edge.bottomleft { left: 0; bottom: 0; width: 12px; height: 12px; cursor: nesw-resize; }
+.edge.bottomright { right: 0; bottom: 0; width: 12px; height: 12px; cursor: nwse-resize; }
+.maximized .edge { display: none; }
+body::after { content: ""; position: fixed; inset: 0; z-index: 12; border: 1px solid rgba(40, 55, 85, 0.22); pointer-events: none; }
+.maximized::after { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }

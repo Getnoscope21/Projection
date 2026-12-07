@@ -41,6 +41,7 @@ DEFAULTS = {
     "fullscreen": False,
     "video_output": "d3d11videosink",
     "picture_fit": FIT_WINDOW,
+    "pip": False,                # small mirror window that stays on top
     "low_delay": True,           # show frames on arrival, not by time stamp
     "audio_device": "",          # "" = Windows default output
     "audio_off": False,
@@ -60,22 +61,45 @@ def load() -> dict:
     settings = dict(DEFAULTS)
     try:
         saved = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
-        settings.update({k: v for k, v in saved.items()
-                         if k in DEFAULTS and type(v) is type(DEFAULTS[k])})
+        if isinstance(saved, dict):
+            settings.update({k: v for k, v in saved.items()
+                             if k in DEFAULTS and type(v) is type(DEFAULTS[k])})
     except (OSError, ValueError):
         pass
+    if settings["resolution"] not in RESOLUTIONS:
+        settings["resolution"] = DEFAULTS["resolution"]
+    if settings["video_output"] not in VIDEO_OUTPUTS:
+        settings["video_output"] = DEFAULTS["video_output"]
+    if settings["picture_fit"] not in PICTURE_FITS:
+        settings["picture_fit"] = DEFAULTS["picture_fit"]
+    if settings["pin_mode"] not in PIN_MODES:
+        settings["pin_mode"] = DEFAULTS["pin_mode"]
+    if settings["fps"] not in (30, 60):
+        settings["fps"] = DEFAULTS["fps"]
     return settings
 
 
 def save(settings: dict) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    SETTINGS_FILE.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+    tmp = SETTINGS_FILE.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+    os.replace(tmp, SETTINGS_FILE)
 
 
 def validate(settings: dict) -> str:
     """Return a message describing the first bad setting, or ""."""
     if not settings["name"].strip():
         return "Give the receiver a name."
+    if settings["resolution"] not in RESOLUTIONS:
+        return "Choose a supported quality."
+    if settings["fps"] not in (30, 60):
+        return "Frame rate must be 30 or 60 fps."
+    if settings["video_output"] not in VIDEO_OUTPUTS:
+        return "Choose a supported video renderer."
+    if settings["picture_fit"] not in PICTURE_FITS:
+        return "Choose a supported picture mode."
+    if settings["pin_mode"] not in PIN_MODES:
+        return "Choose a supported PIN mode."
     if settings["pin_mode"] == "Fixed PIN":
         pin = settings["pin"]
         if not (len(pin) == 4 and pin.isdigit() and pin != "0000"):

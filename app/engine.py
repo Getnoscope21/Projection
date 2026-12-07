@@ -89,7 +89,7 @@ _tie_to_app = _kill_on_exit_job()
 
 
 class Engine:
-    """Events are put on self.events as (kind, [values]) tuples."""
+    """Events are put on self.events as (process, kind, [values]) tuples."""
 
     def __init__(self):
         self.events = queue.Queue()
@@ -97,7 +97,13 @@ class Engine:
 
     @property
     def running(self) -> bool:
-        return self.process is not None and self.process.poll() is None
+        process = self.process
+        return process is not None and process.poll() is None
+
+    @property
+    def pid(self):
+        process = self.process
+        return process.pid if process is not None and process.poll() is None else None
 
     def start(self, settings: dict) -> None:
         if self.running:
@@ -124,26 +130,57 @@ class Engine:
 
     def _read(self, process) -> None:
         # Appended, so the log of a run that failed survives the restart.
+        log = None
         try:
-            if config.LOG_FILE.stat().st_size > LOG_LIMIT:
+            if config.LOG_FILE.exists() and config.LOG_FILE.stat().st_size > LOG_LIMIT:
                 os.replace(config.LOG_FILE, config.LOG_FILE.with_suffix(".old.log"))
-        except OSError:
-            pass
-        with config.LOG_FILE.open("a", encoding="utf-8") as log:
+            log = config.LOG_FILE.open("a", encoding="utf-8")
             log.write(time.strftime("\n=== Engine started %Y-%m-%d %H:%M:%S ===\n"))
+            log.flush()
+        except OSError:
+            if log is not None:
+                try:
+                    log.close()
+                except OSError:
+                    pass
+                log = None
+
+        def write_log(text: str) -> None:
+            nonlocal log
+            if log is None:
+                return
+            try:
+                log.write(text + "\n")
+                log.flush()
+            except OSError:
+                try:
+                    log.close()
+                except OSError:
+                    pass
+                log = None
+
+        try:
             for raw in process.stdout:
                 line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
                 if line.startswith("@"):
                     kind, *values = line[1:].split("\t")
                     if kind != "stats":
-                        log.write(line + "\n")
-                        log.flush()
-                    self.events.put((kind, values))
+                        write_log(line)
+                    self.events.put((process, kind, values))
                     continue
-                log.write(line + "\n")
-                log.flush()
-                self.events.put(("log", [line]))
-        self.events.put(("exited", [process, process.wait()]))
+                write_log(line)
+                self.events.put((process, "log", [line]))
+        finally:
+            if log is not None:
+                try:
+                    log.close()
+                except OSError:
+                    pass
+            try:
+                code = process.wait()
+            except OSError:
+                code = -1
+            self.events.put((process, "exited", [code]))
 
     def stop(self) -> None:
         process, self.process = self.process, None

@@ -42,7 +42,7 @@ def stand_in(options_open: bool) -> str:
                 "resolution": list(config.RESOLUTIONS), "picture_fit": config.PICTURE_FITS,
                 "video_output": config.VIDEO_OUTPUTS, "pin_mode": config.PIN_MODES}}
     state = {"phase": "ready", "status": "Ready to mirror", "pin": "", "stats": "",
-             "note": "", "running": True, "record": False, "firewall": True,
+             "note": "", "running": True, "record": False, "pip": False, "maximized": False, "firewall": True,
              "prompt": "", "version": 0, "audio": [], "log": [], "logCount": 0,
              "detail": "On your device, open Control Center, tap Screen Mirroring "
                        f"and choose \u201c{config.APP_NAME}\u201d."}
@@ -62,6 +62,7 @@ addEventListener("load", () => {{ dispatchEvent(new Event("pywebviewready")); {o
 def shoot(folder: Path, name: str, options_open: bool) -> Image.Image:
     page = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
     page = page.replace("</body>", stand_in(options_open) + "</body>")
+    page = page.replace("../assets/icon.ico", (ROOT / "assets" / "icon.ico").as_uri())
     (folder / f"{name}.html").write_text(page, encoding="utf-8")
     width, height = SIZE
     (folder / f"{name}-frame.html").write_text(
